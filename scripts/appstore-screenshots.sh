@@ -318,6 +318,13 @@ DUO_OUTER_SCREENS=(
   "no-reminders:6-no-reminders-dark"
 )
 
+DUO_INNER_SCREENS=(
+  "main-dark:7-main-dark"
+  "options:8-options-light"
+  "main-light:9-main-light"
+  "no-reminders:10-no-reminders-dark"
+)
+
 # class:simctl devicetype name regex
 DEVICE_TYPES=(
   # `iPhone 17` is 6.3" (1206 x 2622) — an accepted App Store iPhone slot. The
@@ -797,11 +804,15 @@ capture_duo () { # $1 = device type regex; pose taken from $DUO_POSE
   # The force seam is for the outer panel only; the inner panel is
   # regular/regular and must keep the standard layout.
   DUO_FORCE_ARGS=()
-  if [ "$DUO_POSE" = folded ]; then
-    DUO_FORCE_ARGS=(--ui-testing-force-duo-outer)
-  fi
-  # Phase 3 selects the inner list for `book`; Phase 1 only knows the outer set.
-  screens=("${DUO_OUTER_SCREENS[@]}")
+  case "$DUO_POSE" in
+    folded)
+      DUO_FORCE_ARGS=(--ui-testing-force-duo-outer)
+      screens=("${DUO_OUTER_SCREENS[@]}")
+      ;;
+    book)
+      screens=("${DUO_INNER_SCREENS[@]}")
+      ;;
+  esac
 
   for language in "${LANGUAGES[@]}"; do
     echo "  -> $language"
@@ -877,10 +888,13 @@ if [ ${#CLASSES[@]} -eq 0 ]; then
   CLASSES=(iphone-6.3 ipad-13 watch-series11-46mm iphone-duo)
 fi
 
-# Clear the output tree: the language-major layout replaced an older
-# device-major one, and stale PNGs would otherwise sit beside (or be swept into
-# the size check with) the fresh captures.
-rm -rf "$OUT"
+# A `folded` run is a fresh pass: clear the tree so stale PNGs cannot sit beside
+# (or be swept into the size check with) the fresh captures. A `book` run is the
+# second half of a two-pose Duo pass and appends into the existing `2-duo`
+# folders, so it clears nothing.
+if [ "$DUO_POSE" = folded ]; then
+  rm -rf "$OUT"
+fi
 mkdir -p "$OUT"
 
 if [ "$FETCH_WALLPAPERS" -eq 1 ]; then
@@ -966,7 +980,21 @@ for language in "${LANGUAGES[@]}"; do
         assert_screens "$language_dir/$(class_folder "$wanted")" "${SCREENS[@]}"
         ;;
       iphone-duo)
-        assert_screens "$language_dir/$(class_folder iphone-duo)" "${DUO_OUTER_SCREENS[@]}"
+        duo_dir="$language_dir/$(class_folder iphone-duo)"
+        if [ "$DUO_POSE" = folded ]; then
+          assert_screens "$duo_dir" "${DUO_OUTER_SCREENS[@]}"
+        else
+          assert_screens "$duo_dir" "${DUO_INNER_SCREENS[@]}"
+          # book-before-folded is legal but the folder is then only 4 shots;
+          # warn rather than fail (design decision 5).
+          for entry in "${DUO_OUTER_SCREENS[@]}"; do
+            stem=${entry#*:}
+            if [ ! -f "$duo_dir/$stem.png" ]; then
+              echo "   note: $duo_dir has no outer portrait shots — run --duo-pose folded first" >&2
+              break
+            fi
+          done
+        fi
         ;;
       watch-series11-46mm)
         assert_screens "$language_dir/$(class_folder watch-series11-46mm)" "${WATCH_SCREENS[@]}"
