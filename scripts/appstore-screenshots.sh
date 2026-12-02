@@ -178,11 +178,14 @@ DESTINATION='generic/platform=iOS Simulator'
 WATCH_BUNDLE=app.alanvardy.SingleThread.watchkitapp
 WATCH_APP=DerivedData/Build/Products/Debug-watchsimulator/SingleThreadWatch.app
 WATCH_DESTINATION='generic/platform=watchOS Simulator'
-# App Store Connect's only Apple Watch class this app can fill: 416 x 496 is
-# Series 11 on watchOS 11+, and the deployment target is watchOS 11.0. One size
-# serves every localization — the Watch section has no size fallback.
+# App Store Connect's only Apple Watch class this app can fill: 416 x 496 is the
+# 46 mm size, and the deployment target is watchOS 11.0. Series 11 and 12 are
+# both 416 x 496, so accept either and let `resolve_udid` pick the newest
+# runtime. One size serves every localization — no size fallback.
 WATCH_CLASS=watch-series11-46mm
-WATCH_DEVICE_TYPE='Apple Watch Series 11 \(46mm\)'
+WATCH_DEVICE_TYPE='Apple Watch Series 1[12] \(46mm\)'
+# The watch class's four output stems, asserted by the run gate.
+WATCH_SCREENS=(1-main 2-more 3-all-done 4-no-reminders)
 OUT=build/appstore-screenshots
 # Committed, not under build/: a clone gets the same fifteen photos and re-runs
 # are reproducible with no network.
@@ -822,7 +825,7 @@ watch_set_language () { # watchOS reads the device language, so a reboot applies
   xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
   sleep 2
   xcrun simctl boot "$UDID" 2>/dev/null || true
-  xcrun simctl bootstatus "$UDID" -b >/dev/null
+  xcrun simctl bootstatus "$UDID" -b >/dev/null || true
 }
 
 watch_shot () { # $1 = output path, rest = watch launch arguments
@@ -830,7 +833,7 @@ watch_shot () { # $1 = output path, rest = watch launch arguments
   shift
   xcrun simctl terminate "$UDID" "$WATCH_BUNDLE" >/dev/null 2>&1 || true
   sleep 1
-  xcrun simctl launch "$UDID" "$WATCH_BUNDLE" "$@" >/dev/null
+  xcrun simctl launch "$UDID" "$WATCH_BUNDLE" "$@" >/dev/null || true
   sleep "$SETTLE"
   xcrun simctl io "$UDID" screenshot --mask ignored "$out" >/dev/null
   echo "    $(basename "$(dirname "$out")")/$(basename "$out")"
@@ -842,14 +845,14 @@ capture_watch () { # $1 = device type regex
   udid=$(resolve_udid "$pattern" watchOS)
   if [ -z "$udid" ]; then
     echo "!! no available simulator for '$pattern' — skipping $WATCH_CLASS" >&2
-    return 1
+    return 0
   fi
 
   echo "==> $WATCH_CLASS ($pattern)"
   UDID=$udid
   xcrun simctl boot "$UDID" 2>/dev/null || true
-  xcrun simctl bootstatus "$UDID" -b >/dev/null
-  xcrun simctl install "$UDID" "$WATCH_APP"
+  xcrun simctl bootstatus "$UDID" -b >/dev/null || true
+  xcrun simctl install "$UDID" "$WATCH_APP" || true
 
   for language in "${LANGUAGES[@]}"; do
     dir="$OUT/$(language_folder "$language")/$(class_folder "$WATCH_CLASS")"
@@ -964,6 +967,9 @@ for language in "${LANGUAGES[@]}"; do
         ;;
       iphone-duo)
         assert_screens "$language_dir/$(class_folder iphone-duo)" "${DUO_OUTER_SCREENS[@]}"
+        ;;
+      watch-series11-46mm)
+        assert_screens "$language_dir/$(class_folder watch-series11-46mm)" "${WATCH_SCREENS[@]}"
         ;;
     esac
   done
