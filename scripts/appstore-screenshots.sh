@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# App Store Connect screenshots — iPhone 6.3" and iPad 13" display classes.
+# App Store Connect screenshots — iPhone 6.3", iPhone Duo, iPad 13" and Apple
+# Watch display classes.
 #
 # Per language, per display class, this captures (the numeric prefixes put the
 # files in the drag-over order the App Store listing wants):
@@ -59,9 +60,10 @@
 # single directory, and each language directory carries the App Store's own
 # ordering as a numeric prefix (`language_folder` below): 1-en, 2-zh-Hans,
 # 3-fr, 4-de, 5-ja, 6-es. The device directory inside it is numbered the same
-# way (`class_folder` below) so the three display classes sort as
-# 1-iphone, 2-ipad, 3-watch. The output tree is cleared at the start of every
-# run, so a stale layout can never linger beside the new one.
+# way (`class_folder` below) so
+# the four display classes sort as
+# 1-iphone, 2-duo, 3-ipad, 4-watch. A `folded` Duo run clears the output tree
+# first (a fresh pass); a `book` run appends into the existing `2-duo` folders.
 #
 # The captures are the simulator's native pixels — 1206 x 2622 (6.3") and
 # 2064 x 2752 (13") — which are App Store Connect's accepted pairs for those
@@ -127,33 +129,30 @@
 # ── iPhone Duo ──────────────────────────────────────────────────────────────
 #
 # The Duo is in the default class list (its upload slot is not live in App
-# Store Connect yet, so these four variants are local assets and uploads will be
-# rejected until Apple opens the slot). A bare run defaults to `--duo-pose
-# folded` — the outer panel only; the inner panel's two variants need an
-# explicit `--duo-pose book` / `--duo-pose open`, because a single run captures
-# one physical hinge posture, which is set in DeviceHub.app before the run —
-# there is no headless hinge API. The inner display ignores supported
-# orientations, so orientation is pose-driven:
+# Store Connect yet, so these are local assets and uploads will be rejected
+# until Apple opens the slot). One `2-duo` folder per language holds all ten
+# shots: the outer portrait panel's six (`1-main-dark` … `6-no-reminders-dark`)
+# then the inner portrait panel's four (`7-main-dark` … `10-no-reminders-dark`).
+# A single run captures one physical hinge posture, which is set in DeviceHub.app
+# before the run — there is no headless hinge API — so the two poses are
+# separate runs that write into the same folder:
 #
-#   variant          --duo-pose   folder                   pixels
-#   outer portrait   folded       4-duo-outer-portrait     1398 x 2034
-#   outer landscape  folded       5-duo-outer-landscape    2034 x 1398
-#   inner portrait   book         6-duo-inner-portrait     2007 x 2853
-#   inner landscape  open         7-duo-inner-landscape    2853 x 2007
+#   pose    panel            --display   shots        pixels
+#   folded  outer portrait   1           1-6 (six)    1398 x 2034
+#   book    inner portrait   3           7-10 (four)  2007 x 2853
 #
 #   scripts/appstore-screenshots.sh --duo-pose folded iphone-duo
 #   scripts/appstore-screenshots.sh --duo-pose book iphone-duo
-#   scripts/appstore-screenshots.sh --duo-pose open iphone-duo
 #
-# Panel sizes are 466 x 678 points (outer) and 669 x 951 points (inner). One
-# pose change covers all six languages.
+# A `folded` run clears the output tree first; a `book` run appends to whatever
+# is already there, so run folded first. Panel sizes are 466 x 678 points (outer)
+# and 669 x 951 points (inner). One pose change covers all six languages.
 #
-# Pose → --display id: `folded` → 1, `book`/`open` → 3.
+# Pose → --display id: `folded` → 1, `book` → 3.
 #
-# Two launch-arg seams drive the outer panel: `--ui-testing-force-duo-outer`
+# One launch-arg seam drives the outer panel: `--ui-testing-force-duo-outer`
 # fires the widened Duo outer layout (`--duo-pose folded` only — the inner panel
-# is regular/regular and keeps the standard 40-inset layout), and
-# `--ui-testing-orientation landscape` forces the outer landscape geometry.
+# is regular/regular and keeps the standard 40-inset layout).
 #
 # `iphone-duo` reuses five shared wallpaper slots named `iphone-duo-<screen>`;
 # fetched once with `--fetch-wallpapers`.
@@ -166,7 +165,7 @@
 # Usage: scripts/appstore-screenshots.sh [options] [class ...]
 #        class: iphone-6.3 | ipad-13 | watch-series11-46mm | iphone-duo
 #        (default: every class — both iOS classes, the watch, and iphone-duo at
-#         --duo-pose folded; pass book/open for the inner panel)
+#         --duo-pose folded; pass --duo-pose book for the inner panel)
 
 set -euo pipefail
 
@@ -196,8 +195,8 @@ SETTLE=${SETTLE:-6}
 # The iPhone Duo's hinge posture. Set it in DeviceHub.app *before* the run, then
 # pass the matching --duo-pose: no headless hinge API exists. One pose change
 # covers all six languages. `folded` shoots the outer panel (display 1),
-# `book`/`open` the inner panel (display 3). Defaults to `folded` so a bare run
-# includes the Duo's outer variants; pass book/open for the inner panel.
+# `book` the inner panel (display 3). Defaults to `folded` so a bare run
+# includes the Duo's outer variants; pass book for the inner panel.
 DUO_POSE=${DUO_POSE:-folded}
 
 
@@ -331,11 +330,11 @@ DEVICE_TYPES=(
   # `$` keeps the pattern off `iPhone 17 Pro` / `iPhone 17 Pro Max` / `iPhone 17e`.
   "iphone-6.3:iPhone 17$"
   "ipad-13:iPad Pro 13-inch \\(M5\\)"
-  # The Duo's two integrated displays are pixel-identical to four App Store
+  # The Duo's two integrated displays are pixel-identical to two App Store
   # spec pairs, but the Duo slot is not live in App Store Connect yet, so these
   # are local assets only. The class is in the default list, but a bare run
   # captures just the outer panel (`--duo-pose folded`); the inner panel needs
-  # an explicit book/open pose. `$` keeps the pattern off the per-worktree
+  # an explicit book pose. `$` keeps the pattern off the per-worktree
   # `sim-…-iphone-duo` clones.
   "iphone-duo:iPhone Duo$"
 )
@@ -389,7 +388,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,169p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,168p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*)
