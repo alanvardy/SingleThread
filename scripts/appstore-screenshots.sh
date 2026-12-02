@@ -640,6 +640,31 @@ shoot () { # $1 = output path, then optional `--display <id>`, rest = launch arg
   echo "    $(basename "$(dirname "$out")")/$(basename "$out")"
 }
 
+# Pins the simulator's appearance and waits for the read-back to agree.
+#
+# A freshly booted simulator can drop the first `simctl ui appearance` switch
+# while SpringBoard settles: the app then launches into the stale style and the
+# run's very first capture comes out light (`1-en/1-iphone/1-main-dark`), while
+# every later shot is correct because the switch is no longer the first after
+# boot. Setting the appearance once after boot — before any app launch — absorbs
+# that first switch so each per-shot switch lands deterministically.
+set_appearance () { # $1 = light|dark
+  local wanted=$1 current tries=0
+  while :; do
+    xcrun simctl ui "$UDID" appearance "$wanted" >/dev/null
+    current=$(xcrun simctl ui "$UDID" appearance 2>/dev/null || echo unknown)
+    if [ "$current" = "$wanted" ]; then
+      return 0
+    fi
+    tries=$((tries + 1))
+    if [ "$tries" -ge 5 ]; then
+      echo "!! appearance is '$current', wanted '$wanted' on $UDID" >&2
+      return 1
+    fi
+    sleep 1
+  done
+}
+
 duo_shots () { # $1 = output dir, $2 = display id, rest = `<wallpaper slot>:<stem>`
   local dir=$1
   local screen_id=$2
@@ -658,34 +683,34 @@ duo_shots () { # $1 = output dir, $2 = display id, rest = `<wallpaper slot>:<ste
     stage_slot iphone-duo "$slot"
     case "$name" in
       main-dark)
-        xcrun simctl ui "$UDID" appearance dark
+        set_appearance dark
         shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
           --seed "$demo_seed" --ui-testing-noop-settle -showSwipePrompt NO
         ;;
       empty-dark)
-        xcrun simctl ui "$UDID" appearance dark
+        set_appearance dark
         shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
           --seed "$ALL_DONE_SEED"
         ;;
       options-light)
-        xcrun simctl ui "$UDID" appearance light
+        set_appearance light
         shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
           --ui-testing --ui-testing-noop-settle --ui-testing-app-language "$language" \
           --ui-testing-open-settings
         ;;
       options-reminder-dark)
-        xcrun simctl ui "$UDID" appearance dark
+        set_appearance dark
         shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
           --ui-testing --ui-testing-noop-settle --ui-testing-app-language "$language" \
           --ui-testing-open-settings-reminder
         ;;
       main-light)
-        xcrun simctl ui "$UDID" appearance light
+        set_appearance light
         shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
           --seed "$demo_seed" --ui-testing-noop-settle -showSwipePrompt NO
         ;;
       no-reminders-dark)
-        xcrun simctl ui "$UDID" appearance dark
+        set_appearance dark
         shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
           --no-reminders
         ;;
@@ -730,6 +755,10 @@ capture_class () { # $1 = class label, $2 = device type regex
   grant_reminder_access "$UDID"
   prepare_wallpaper
 
+  # Absorb the first appearance switch after boot before any app launch; a
+  # dropped switch here is what left `1-main-dark` light (see set_appearance).
+  set_appearance dark
+
   for language in "${LANGUAGES[@]}"; do
     dir="$OUT/$(language_folder "$language")/$(class_folder "$label")"
     mkdir -p "$dir"
@@ -739,7 +768,7 @@ capture_class () { # $1 = class label, $2 = device type regex
 
     # Capture order follows the file-name prefixes in SCREENS, so appearance is
     # set explicitly before each shot rather than once per language.
-    xcrun simctl ui "$UDID" appearance dark
+    set_appearance dark
     stage_slot "$label" main-dark
     shoot "$dir/1-main-dark.png" \
       --seed "$demo_seed" --ui-testing-noop-settle -showSwipePrompt NO
@@ -747,24 +776,24 @@ capture_class () { # $1 = class label, $2 = device type regex
     stage_slot "$label" empty
     shoot "$dir/2-empty-dark.png" --seed "$ALL_DONE_SEED"
 
-    xcrun simctl ui "$UDID" appearance light
+    set_appearance light
     stage_slot "$label" options
     shoot "$dir/3-options-light.png" \
       --ui-testing --ui-testing-noop-settle --ui-testing-app-language "$language" \
       --ui-testing-open-settings
 
-    xcrun simctl ui "$UDID" appearance dark
+    set_appearance dark
     stage_slot "$label" options
     shoot "$dir/4-options-reminder-dark.png" \
       --ui-testing --ui-testing-noop-settle --ui-testing-app-language "$language" \
       --ui-testing-open-settings-reminder
 
-    xcrun simctl ui "$UDID" appearance light
+    set_appearance light
     stage_slot "$label" main-light
     shoot "$dir/5-main-light.png" \
       --seed "$demo_seed" --ui-testing-noop-settle -showSwipePrompt NO
 
-    xcrun simctl ui "$UDID" appearance dark
+    set_appearance dark
     stage_slot "$label" no-reminders
     shoot "$dir/6-no-reminders-dark.png" --no-reminders
   done
@@ -800,6 +829,10 @@ capture_duo () { # $1 = device type regex; pose taken from $DUO_POSE
   fi
   grant_reminder_access "$UDID"
   prepare_wallpaper
+
+  # Absorb the first appearance switch after boot before any app launch (see
+  # set_appearance) — the Duo shares the same first-shot exposure as the phone.
+  set_appearance dark
 
   # The force seam is for the outer panel only; the inner panel is
   # regular/regular and must keep the standard layout.
