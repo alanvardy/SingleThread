@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# App Store Connect screenshots — iPhone 6.3" and iPad 13" display classes.
+# App Store Connect screenshots — iPhone 6.3", iPhone Duo, iPad 13" and Apple
+# Watch display classes.
 #
 # Per language, per display class, this captures (the numeric prefixes put the
 # files in the drag-over order the App Store listing wants):
@@ -59,9 +60,10 @@
 # single directory, and each language directory carries the App Store's own
 # ordering as a numeric prefix (`language_folder` below): 1-en, 2-zh-Hans,
 # 3-fr, 4-de, 5-ja, 6-es. The device directory inside it is numbered the same
-# way (`class_folder` below) so the three display classes sort as
-# 1-iphone, 2-ipad, 3-watch. The output tree is cleared at the start of every
-# run, so a stale layout can never linger beside the new one.
+# way (`class_folder` below) so
+# the four display classes sort as
+# 1-iphone, 2-duo, 3-ipad, 4-watch. A `folded` Duo run clears the output tree
+# first (a fresh pass); a `book` run appends into the existing `2-duo` folders.
 #
 # The captures are the simulator's native pixels — 1206 x 2622 (6.3") and
 # 2064 x 2752 (13") — which are App Store Connect's accepted pairs for those
@@ -127,33 +129,30 @@
 # ── iPhone Duo ──────────────────────────────────────────────────────────────
 #
 # The Duo is in the default class list (its upload slot is not live in App
-# Store Connect yet, so these four variants are local assets and uploads will be
-# rejected until Apple opens the slot). A bare run defaults to `--duo-pose
-# folded` — the outer panel only; the inner panel's two variants need an
-# explicit `--duo-pose book` / `--duo-pose open`, because a single run captures
-# one physical hinge posture, which is set in DeviceHub.app before the run —
-# there is no headless hinge API. The inner display ignores supported
-# orientations, so orientation is pose-driven:
+# Store Connect yet, so these are local assets and uploads will be rejected
+# until Apple opens the slot). One `2-duo` folder per language holds all ten
+# shots: the outer portrait panel's six (`1-main-dark` … `6-no-reminders-dark`)
+# then the inner portrait panel's four (`7-main-dark` … `10-no-reminders-dark`).
+# A single run captures one physical hinge posture, which is set in DeviceHub.app
+# before the run — there is no headless hinge API — so the two poses are
+# separate runs that write into the same folder:
 #
-#   variant          --duo-pose   folder                   pixels
-#   outer portrait   folded       4-duo-outer-portrait     1398 x 2034
-#   outer landscape  folded       5-duo-outer-landscape    2034 x 1398
-#   inner portrait   book         6-duo-inner-portrait     2007 x 2853
-#   inner landscape  open         7-duo-inner-landscape    2853 x 2007
+#   pose    panel            --display   shots        pixels
+#   folded  outer portrait   1           1-6 (six)    1398 x 2034
+#   book    inner portrait   3           7-10 (four)  2007 x 2853
 #
 #   scripts/appstore-screenshots.sh --duo-pose folded iphone-duo
 #   scripts/appstore-screenshots.sh --duo-pose book iphone-duo
-#   scripts/appstore-screenshots.sh --duo-pose open iphone-duo
 #
-# Panel sizes are 466 x 678 points (outer) and 669 x 951 points (inner). One
-# pose change covers all six languages.
+# A `folded` run clears the output tree first; a `book` run appends to whatever
+# is already there, so run folded first. Panel sizes are 466 x 678 points (outer)
+# and 669 x 951 points (inner). One pose change covers all six languages.
 #
-# Pose → --display id: `folded` → 1, `book`/`open` → 3.
+# Pose → --display id: `folded` → 1, `book` → 3.
 #
-# Two launch-arg seams drive the outer panel: `--ui-testing-force-duo-outer`
+# One launch-arg seam drives the outer panel: `--ui-testing-force-duo-outer`
 # fires the widened Duo outer layout (`--duo-pose folded` only — the inner panel
-# is regular/regular and keeps the standard 40-inset layout), and
-# `--ui-testing-orientation landscape` forces the outer landscape geometry.
+# is regular/regular and keeps the standard 40-inset layout).
 #
 # `iphone-duo` reuses five shared wallpaper slots named `iphone-duo-<screen>`;
 # fetched once with `--fetch-wallpapers`.
@@ -166,7 +165,7 @@
 # Usage: scripts/appstore-screenshots.sh [options] [class ...]
 #        class: iphone-6.3 | ipad-13 | watch-series11-46mm | iphone-duo
 #        (default: every class — both iOS classes, the watch, and iphone-duo at
-#         --duo-pose folded; pass book/open for the inner panel)
+#         --duo-pose folded; pass --duo-pose book for the inner panel)
 
 set -euo pipefail
 
@@ -178,11 +177,14 @@ DESTINATION='generic/platform=iOS Simulator'
 WATCH_BUNDLE=app.alanvardy.SingleThread.watchkitapp
 WATCH_APP=DerivedData/Build/Products/Debug-watchsimulator/SingleThreadWatch.app
 WATCH_DESTINATION='generic/platform=watchOS Simulator'
-# App Store Connect's only Apple Watch class this app can fill: 416 x 496 is
-# Series 11 on watchOS 11+, and the deployment target is watchOS 11.0. One size
-# serves every localization — the Watch section has no size fallback.
+# App Store Connect's only Apple Watch class this app can fill: 416 x 496 is the
+# 46 mm size, and the deployment target is watchOS 11.0. Series 11 and 12 are
+# both 416 x 496, so accept either and let `resolve_udid` pick the newest
+# runtime. One size serves every localization — no size fallback.
 WATCH_CLASS=watch-series11-46mm
-WATCH_DEVICE_TYPE='Apple Watch Series 11 \(46mm\)'
+WATCH_DEVICE_TYPE='Apple Watch Series 1[12] \(46mm\)'
+# The watch class's four output stems, asserted by the run gate.
+WATCH_SCREENS=(1-main 2-more 3-all-done 4-no-reminders)
 OUT=build/appstore-screenshots
 # Committed, not under build/: a clone gets the same fifteen photos and re-runs
 # are reproducible with no network.
@@ -193,8 +195,8 @@ SETTLE=${SETTLE:-6}
 # The iPhone Duo's hinge posture. Set it in DeviceHub.app *before* the run, then
 # pass the matching --duo-pose: no headless hinge API exists. One pose change
 # covers all six languages. `folded` shoots the outer panel (display 1),
-# `book`/`open` the inner panel (display 3). Defaults to `folded` so a bare run
-# includes the Duo's outer variants; pass book/open for the inner panel.
+# `book` the inner panel (display 3). Defaults to `folded` so a bare run
+# includes the Duo's outer variants; pass book for the inner panel.
 DUO_POSE=${DUO_POSE:-folded}
 
 
@@ -264,34 +266,22 @@ LANGUAGES=(en zh-Hans fr de ja es)
 class_folder () { # $1 = class label → numbered output directory name
   case "$1" in
     iphone-6.3) echo "1-iphone" ;;
-    ipad-13) echo "2-ipad" ;;
-    watch-series11-46mm) echo "3-watch" ;;
+    iphone-duo) echo "2-duo" ;;
+    ipad-13) echo "3-ipad" ;;
+    watch-series11-46mm) echo "4-watch" ;;
     *) return 1 ;;
   esac
 }
 
-# iPhone Duo pose → simctl screenID and numbered output directory. The inner
-# panel is regular/regular, so it renders the standard layout with no app seam.
-# The four variants reuse the same six screens; `folded` emits two folders
-# (portrait and forced-landscape), which is why this is not `class_folder`.
+# iPhone Duo pose → simctl screenID. The inner panel is regular/regular, so it
+# renders the standard layout with no app seam. Both poses write into the single
+# `2-duo` directory via `class_folder`, so there is no per-pose folder mapping.
 duo_display_for_pose () { # $DUO_POSE → simctl --display id
   case "$DUO_POSE" in
     folded) echo 1 ;;
-    book | open) echo 3 ;;
+    book) echo 3 ;;
     *)
-      echo "!! --duo-pose must be folded|book|open (got '$DUO_POSE')" >&2
-      return 1
-      ;;
-  esac
-}
-
-duo_folder_for_pose () { # $DUO_POSE → numbered output directory
-  case "$DUO_POSE" in
-    folded) echo "4-duo-outer-portrait" ;;
-    book) echo "6-duo-inner-portrait" ;;
-    open) echo "7-duo-inner-landscape" ;;
-    *)
-      echo "!! --duo-pose must be folded|book|open (got '$DUO_POSE')" >&2
+      echo "!! --duo-pose must be folded|book (got '$DUO_POSE')" >&2
       return 1
       ;;
   esac
@@ -313,17 +303,38 @@ SCREENS=(
   "no-reminders:6-no-reminders-dark"
 )
 
+# The iPhone Duo's two poses write into the same `2-duo` folder in one numeric
+# order: the outer panel's six (`1…6`) then the inner panel's four (`7…10`). The
+# entries use the same `<wallpaper slot>:<output file stem>` shape as SCREENS,
+# and `duo_shots` derives the per-shot launch arguments from the stem's name
+# (the digits are dropped).
+DUO_OUTER_SCREENS=(
+  "main-dark:1-main-dark"
+  "empty:2-empty-dark"
+  "options:3-options-light"
+  "options:4-options-reminder-dark"
+  "main-light:5-main-light"
+  "no-reminders:6-no-reminders-dark"
+)
+
+DUO_INNER_SCREENS=(
+  "main-dark:7-main-dark"
+  "options:8-options-light"
+  "main-light:9-main-light"
+  "no-reminders:10-no-reminders-dark"
+)
+
 # class:simctl devicetype name regex
 DEVICE_TYPES=(
   # `iPhone 17` is 6.3" (1206 x 2622) — an accepted App Store iPhone slot. The
   # `$` keeps the pattern off `iPhone 17 Pro` / `iPhone 17 Pro Max` / `iPhone 17e`.
   "iphone-6.3:iPhone 17$"
   "ipad-13:iPad Pro 13-inch \\(M5\\)"
-  # The Duo's two integrated displays are pixel-identical to four App Store
+  # The Duo's two integrated displays are pixel-identical to two App Store
   # spec pairs, but the Duo slot is not live in App Store Connect yet, so these
   # are local assets only. The class is in the default list, but a bare run
   # captures just the outer panel (`--duo-pose folded`); the inner panel needs
-  # an explicit book/open pose. `$` keeps the pattern off the per-worktree
+  # an explicit book pose. `$` keeps the pattern off the per-worktree
   # `sim-…-iphone-duo` clones.
   "iphone-duo:iPhone Duo$"
 )
@@ -368,16 +379,16 @@ while [ $# -gt 0 ]; do
     --duo-pose)
       DUO_POSE=$2
       case "$DUO_POSE" in
-        folded | book | open) ;;
+        folded | book) ;;
         *)
-          echo "!! --duo-pose must be folded|book|open (got '$DUO_POSE')" >&2
+          echo "!! --duo-pose must be folded|book (got '$DUO_POSE')" >&2
           exit 2
           ;;
       esac
       shift 2
       ;;
     -h | --help)
-      sed -n '2,169p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,168p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*)
@@ -629,43 +640,86 @@ shoot () { # $1 = output path, then optional `--display <id>`, rest = launch arg
   echo "    $(basename "$(dirname "$out")")/$(basename "$out")"
 }
 
-duo_six_shots () { # $1 = output dir, $2 = display id, rest = extra launch args
+# Pins the simulator's appearance and waits for the read-back to agree.
+#
+# A freshly booted simulator can drop the first `simctl ui appearance` switch
+# while SpringBoard settles: the app then launches into the stale style and the
+# run's very first capture comes out light (`1-en/1-iphone/1-main-dark`), while
+# every later shot is correct because the switch is no longer the first after
+# boot. Setting the appearance once after boot — before any app launch — absorbs
+# that first switch so each per-shot switch lands deterministically.
+set_appearance () { # $1 = light|dark
+  local wanted=$1 current tries=0
+  while :; do
+    xcrun simctl ui "$UDID" appearance "$wanted" >/dev/null
+    current=$(xcrun simctl ui "$UDID" appearance 2>/dev/null || echo unknown)
+    if [ "$current" = "$wanted" ]; then
+      return 0
+    fi
+    tries=$((tries + 1))
+    if [ "$tries" -ge 5 ]; then
+      echo "!! appearance is '$current', wanted '$wanted' on $UDID" >&2
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+duo_shots () { # $1 = output dir, $2 = display id, rest = `<wallpaper slot>:<stem>`
   local dir=$1
   local screen_id=$2
   shift 2
-  local extra=("$@")
+  local entry slot stem name out force
   mkdir -p "$dir"
 
-  xcrun simctl ui "$UDID" appearance dark
-  stage_slot iphone-duo main-dark
-  shoot "$dir/1-main-dark.png" --display "$screen_id" "${extra[@]+"${extra[@]}"}" \
-    --seed "$demo_seed" --ui-testing-noop-settle -showSwipePrompt NO
-
-  stage_slot iphone-duo empty
-  shoot "$dir/2-empty-dark.png" --display "$screen_id" "${extra[@]+"${extra[@]}"}" \
-    --seed "$ALL_DONE_SEED"
-
-  xcrun simctl ui "$UDID" appearance light
-  stage_slot iphone-duo options
-  shoot "$dir/3-options-light.png" --display "$screen_id" "${extra[@]+"${extra[@]}"}" \
-    --ui-testing --ui-testing-noop-settle --ui-testing-app-language "$language" \
-    --ui-testing-open-settings
-
-  xcrun simctl ui "$UDID" appearance dark
-  stage_slot iphone-duo options
-  shoot "$dir/4-options-reminder-dark.png" --display "$screen_id" "${extra[@]+"${extra[@]}"}" \
-    --ui-testing --ui-testing-noop-settle --ui-testing-app-language "$language" \
-    --ui-testing-open-settings-reminder
-
-  xcrun simctl ui "$UDID" appearance light
-  stage_slot iphone-duo main-light
-  shoot "$dir/5-main-light.png" --display "$screen_id" "${extra[@]+"${extra[@]}"}" \
-    --seed "$demo_seed" --ui-testing-noop-settle -showSwipePrompt NO
-
-  xcrun simctl ui "$UDID" appearance dark
-  stage_slot iphone-duo no-reminders
-  shoot "$dir/6-no-reminders-dark.png" --display "$screen_id" "${extra[@]+"${extra[@]}"}" \
-    --no-reminders
+  for entry in "$@"; do
+    slot=${entry%%:*}
+    stem=${entry#*:}
+    # Drop the numeric prefix: `1-main-dark` and `7-main-dark` both dispatch on
+    # `main-dark`, so the inner four reuse the outer set's launch arguments.
+    name=${stem#*-}
+    out="$dir/$stem.png"
+    force=("${DUO_FORCE_ARGS[@]+"${DUO_FORCE_ARGS[@]}"}")
+    stage_slot iphone-duo "$slot"
+    case "$name" in
+      main-dark)
+        set_appearance dark
+        shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
+          --seed "$demo_seed" --ui-testing-noop-settle -showSwipePrompt NO
+        ;;
+      empty-dark)
+        set_appearance dark
+        shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
+          --seed "$ALL_DONE_SEED"
+        ;;
+      options-light)
+        set_appearance light
+        shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
+          --ui-testing --ui-testing-noop-settle --ui-testing-app-language "$language" \
+          --ui-testing-open-settings
+        ;;
+      options-reminder-dark)
+        set_appearance dark
+        shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
+          --ui-testing --ui-testing-noop-settle --ui-testing-app-language "$language" \
+          --ui-testing-open-settings-reminder
+        ;;
+      main-light)
+        set_appearance light
+        shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
+          --seed "$demo_seed" --ui-testing-noop-settle -showSwipePrompt NO
+        ;;
+      no-reminders-dark)
+        set_appearance dark
+        shoot "$out" --display "$screen_id" "${force[@]+"${force[@]}"}" \
+          --no-reminders
+        ;;
+      *)
+        echo "!! unknown Duo screen '$name' (stem '$stem')" >&2
+        return 1
+        ;;
+    esac
+  done
 }
 
 # EventKit's reminder prompt is a one-shot system alert: left unanswered it stays
@@ -701,6 +755,10 @@ capture_class () { # $1 = class label, $2 = device type regex
   grant_reminder_access "$UDID"
   prepare_wallpaper
 
+  # Absorb the first appearance switch after boot before any app launch; a
+  # dropped switch here is what left `1-main-dark` light (see set_appearance).
+  set_appearance dark
+
   for language in "${LANGUAGES[@]}"; do
     dir="$OUT/$(language_folder "$language")/$(class_folder "$label")"
     mkdir -p "$dir"
@@ -710,7 +768,7 @@ capture_class () { # $1 = class label, $2 = device type regex
 
     # Capture order follows the file-name prefixes in SCREENS, so appearance is
     # set explicitly before each shot rather than once per language.
-    xcrun simctl ui "$UDID" appearance dark
+    set_appearance dark
     stage_slot "$label" main-dark
     shoot "$dir/1-main-dark.png" \
       --seed "$demo_seed" --ui-testing-noop-settle -showSwipePrompt NO
@@ -718,24 +776,24 @@ capture_class () { # $1 = class label, $2 = device type regex
     stage_slot "$label" empty
     shoot "$dir/2-empty-dark.png" --seed "$ALL_DONE_SEED"
 
-    xcrun simctl ui "$UDID" appearance light
+    set_appearance light
     stage_slot "$label" options
     shoot "$dir/3-options-light.png" \
       --ui-testing --ui-testing-noop-settle --ui-testing-app-language "$language" \
       --ui-testing-open-settings
 
-    xcrun simctl ui "$UDID" appearance dark
+    set_appearance dark
     stage_slot "$label" options
     shoot "$dir/4-options-reminder-dark.png" \
       --ui-testing --ui-testing-noop-settle --ui-testing-app-language "$language" \
       --ui-testing-open-settings-reminder
 
-    xcrun simctl ui "$UDID" appearance light
+    set_appearance light
     stage_slot "$label" main-light
     shoot "$dir/5-main-light.png" \
       --seed "$demo_seed" --ui-testing-noop-settle -showSwipePrompt NO
 
-    xcrun simctl ui "$UDID" appearance dark
+    set_appearance dark
     stage_slot "$label" no-reminders
     shoot "$dir/6-no-reminders-dark.png" --no-reminders
   done
@@ -745,12 +803,13 @@ capture_class () { # $1 = class label, $2 = device type regex
 
 capture_duo () { # $1 = device type regex; pose taken from $DUO_POSE
   local pattern=$1
-  local udid display folder
+  local udid display folder screens
   udid=$(resolve_udid "$pattern" iOS)
   if [ -z "$udid" ]; then
-    # iphone-duo is in the default class list, so a bare run must survive its
-    # absence: warn and skip rather than abort the whole capture (the iPhone19,4
-    # runtime is not on every machine).
+    # iphone-duo is in the default class list, so a bare run warns and skips the
+    # Duo rather than aborting mid-capture (the iPhone19,4 runtime is not on
+    # every machine). The phone/iPad/watch captures still complete, but the count
+    # gate then fails the run for the missing `2-duo` shots.
     echo "!! no iPhone Duo simulator found matching '$pattern' — skipping iphone-duo." >&2
     echo "   The Duo device type needs the iPhone19,4 runtime. Check:" >&2
     echo "     xcrun simctl list runtimes | grep iPhone19,4" >&2
@@ -758,7 +817,7 @@ capture_duo () { # $1 = device type regex; pose taken from $DUO_POSE
     return 0
   fi
   display=$(duo_display_for_pose)
-  folder=$(duo_folder_for_pose)
+  folder=$(class_folder iphone-duo)
 
   echo "==> iphone-duo ($pattern, pose '$DUO_POSE', display $display)"
   UDID=$udid
@@ -771,25 +830,34 @@ capture_duo () { # $1 = device type regex; pose taken from $DUO_POSE
   grant_reminder_access "$UDID"
   prepare_wallpaper
 
+  # Absorb the first appearance switch after boot before any app launch (see
+  # set_appearance) — the Duo shares the same first-shot exposure as the phone.
+  set_appearance dark
+
   # The force seam is for the outer panel only; the inner panel is
   # regular/regular and must keep the standard layout.
-  local force_args=()
-  if [ "$DUO_POSE" = folded ]; then
-    force_args=(--ui-testing-force-duo-outer)
-  fi
+  DUO_FORCE_ARGS=()
+  case "$DUO_POSE" in
+    folded)
+      DUO_FORCE_ARGS=(--ui-testing-force-duo-outer)
+      screens=("${DUO_OUTER_SCREENS[@]}")
+      ;;
+    book)
+      screens=("${DUO_INNER_SCREENS[@]}")
+      ;;
+    *)
+      # Unreachable: `duo_display_for_pose` rejects any other pose first. Keeps
+      # `screens` from being read unset if that ever changes.
+      screens=()
+      return 1
+      ;;
+  esac
 
   for language in "${LANGUAGES[@]}"; do
     echo "  -> $language"
     demo_seed=$(demo_reminder_seed "$language")
     prime_language "$language"
-    duo_six_shots "$OUT/$(language_folder "$language")/$folder" "$display" \
-      "${force_args[@]+"${force_args[@]}"}"
-
-    # Outer landscape: same six screens, app-forced landscape geometry.
-    if [ "$DUO_POSE" = folded ]; then
-      duo_six_shots "$OUT/$(language_folder "$language")/5-duo-outer-landscape" 1 \
-        --ui-testing-force-duo-outer --ui-testing-orientation landscape
-    fi
+    duo_shots "$OUT/$(language_folder "$language")/$folder" "$display" "${screens[@]}"
   done
 
   xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
@@ -807,7 +875,7 @@ watch_set_language () { # watchOS reads the device language, so a reboot applies
   xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
   sleep 2
   xcrun simctl boot "$UDID" 2>/dev/null || true
-  xcrun simctl bootstatus "$UDID" -b >/dev/null
+  xcrun simctl bootstatus "$UDID" -b >/dev/null || true
 }
 
 watch_shot () { # $1 = output path, rest = watch launch arguments
@@ -815,7 +883,7 @@ watch_shot () { # $1 = output path, rest = watch launch arguments
   shift
   xcrun simctl terminate "$UDID" "$WATCH_BUNDLE" >/dev/null 2>&1 || true
   sleep 1
-  xcrun simctl launch "$UDID" "$WATCH_BUNDLE" "$@" >/dev/null
+  xcrun simctl launch "$UDID" "$WATCH_BUNDLE" "$@" >/dev/null || true
   sleep "$SETTLE"
   xcrun simctl io "$UDID" screenshot --mask ignored "$out" >/dev/null
   echo "    $(basename "$(dirname "$out")")/$(basename "$out")"
@@ -827,14 +895,14 @@ capture_watch () { # $1 = device type regex
   udid=$(resolve_udid "$pattern" watchOS)
   if [ -z "$udid" ]; then
     echo "!! no available simulator for '$pattern' — skipping $WATCH_CLASS" >&2
-    return 1
+    return 0
   fi
 
   echo "==> $WATCH_CLASS ($pattern)"
   UDID=$udid
   xcrun simctl boot "$UDID" 2>/dev/null || true
-  xcrun simctl bootstatus "$UDID" -b >/dev/null
-  xcrun simctl install "$UDID" "$WATCH_APP"
+  xcrun simctl bootstatus "$UDID" -b >/dev/null || true
+  xcrun simctl install "$UDID" "$WATCH_APP" || true
 
   for language in "${LANGUAGES[@]}"; do
     dir="$OUT/$(language_folder "$language")/$(class_folder "$WATCH_CLASS")"
@@ -859,10 +927,13 @@ if [ ${#CLASSES[@]} -eq 0 ]; then
   CLASSES=(iphone-6.3 ipad-13 watch-series11-46mm iphone-duo)
 fi
 
-# Clear the output tree: the language-major layout replaced an older
-# device-major one, and stale PNGs would otherwise sit beside (or be swept into
-# the size check with) the fresh captures.
-rm -rf "$OUT"
+# A `folded` run is a fresh pass: clear the tree so stale PNGs cannot sit beside
+# (or be swept into the size check with) the fresh captures. A `book` run is the
+# second half of a two-pose Duo pass and appends into the existing `2-duo`
+# folders, so it clears nothing.
+if [ "$DUO_POSE" = folded ]; then
+  rm -rf "$OUT"
+fi
 mkdir -p "$OUT"
 
 if [ "$FETCH_WALLPAPERS" -eq 1 ]; then
@@ -908,6 +979,18 @@ for wanted in "${CLASSES[@]}"; do
   fi
 done
 
+assert_screens () { # $1 = dir, rest = `<wallpaper slot>:<stem>` entries
+  local dir=$1 entry stem
+  shift
+  for entry in "$@"; do
+    stem=${entry#*:}
+    if [ ! -f "$dir/$stem.png" ]; then
+      echo "!! missing $dir/$stem.png" >&2
+      fail=1
+    fi
+  done
+}
+
 echo "==> verifying sizes"
 fail=0
 count=0
@@ -926,6 +1009,43 @@ if [ "$fail" -ne 0 ]; then
   echo "!! some screenshots are not an App Store Connect-accepted size" >&2
   exit 1
 fi
+
+echo "==> verifying counts"
+for language in "${LANGUAGES[@]}"; do
+  language_dir="$OUT/$(language_folder "$language")"
+  for wanted in "${CLASSES[@]}"; do
+    case "$wanted" in
+      iphone-6.3 | ipad-13)
+        assert_screens "$language_dir/$(class_folder "$wanted")" "${SCREENS[@]}"
+        ;;
+      iphone-duo)
+        duo_dir="$language_dir/$(class_folder iphone-duo)"
+        if [ "$DUO_POSE" = folded ]; then
+          assert_screens "$duo_dir" "${DUO_OUTER_SCREENS[@]}"
+        else
+          assert_screens "$duo_dir" "${DUO_INNER_SCREENS[@]}"
+          # book-before-folded is legal but the folder is then only 4 shots;
+          # warn rather than fail (design decision 5).
+          for entry in "${DUO_OUTER_SCREENS[@]}"; do
+            stem=${entry#*:}
+            if [ ! -f "$duo_dir/$stem.png" ]; then
+              echo "   note: $duo_dir has no outer portrait shots — run --duo-pose folded first" >&2
+              break
+            fi
+          done
+        fi
+        ;;
+      watch-series11-46mm)
+        assert_screens "$language_dir/$(class_folder watch-series11-46mm)" "${WATCH_SCREENS[@]}"
+        ;;
+    esac
+  done
+done
+if [ "$fail" -ne 0 ]; then
+  echo "!! the output tree is missing expected screenshots" >&2
+  exit 1
+fi
+
 echo "    ${count} screenshots, every size accepted"
 
 echo "==> done: $OUT"
