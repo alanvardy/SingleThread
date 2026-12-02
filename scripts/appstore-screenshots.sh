@@ -777,9 +777,10 @@ capture_duo () { # $1 = device type regex; pose taken from $DUO_POSE
   local udid display folder screens
   udid=$(resolve_udid "$pattern" iOS)
   if [ -z "$udid" ]; then
-    # iphone-duo is in the default class list, so a bare run must survive its
-    # absence: warn and skip rather than abort the whole capture (the iPhone19,4
-    # runtime is not on every machine).
+    # iphone-duo is in the default class list, so a bare run warns and skips the
+    # Duo rather than aborting mid-capture (the iPhone19,4 runtime is not on
+    # every machine). The phone/iPad/watch captures still complete, but the count
+    # gate then fails the run for the missing `2-duo` shots.
     echo "!! no iPhone Duo simulator found matching '$pattern' — skipping iphone-duo." >&2
     echo "   The Duo device type needs the iPhone19,4 runtime. Check:" >&2
     echo "     xcrun simctl list runtimes | grep iPhone19,4" >&2
@@ -810,6 +811,12 @@ capture_duo () { # $1 = device type regex; pose taken from $DUO_POSE
       ;;
     book)
       screens=("${DUO_INNER_SCREENS[@]}")
+      ;;
+    *)
+      # Unreachable: `duo_display_for_pose` rejects any other pose first. Keeps
+      # `screens` from being read unset if that ever changes.
+      screens=()
+      return 1
       ;;
   esac
 
